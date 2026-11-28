@@ -105,27 +105,52 @@ async def scan_asset_loop(
             )
             
             if df is not None and not df.empty:
-                current_closed_candle_time = df.iloc[-2]['timestamp']
-                current_close_price = df.iloc[-2]['close']
+                # Dynamic closed-candle detection:
+                # Check whether df.iloc[-1] has already closed (e.g. Twelve Data REST)
+                # or is still actively forming (e.g. Binance CCXT)
+                tf_seconds = timeframe_to_seconds(timeframe)
+                ist_offset = timezone(timedelta(hours=5, minutes=30))
+                now_ist = datetime.now(ist_offset).replace(tzinfo=None)
+                
+                last_candle_open = df.iloc[-1]['timestamp']
+                last_candle_close = last_candle_open + timedelta(seconds=tf_seconds)
+                
+                # If current time is past candle close (with 5s grace), df.iloc[-1] is closed
+                if now_ist >= (last_candle_close - timedelta(seconds=5)):
+                    closed_df = df.copy()
+                else:
+                    closed_df = df.iloc[:-1].copy()
+                
+                if len(closed_df) < 20:
+                    await asyncio.sleep(5)
+                    continue
+
+                closed_candle = closed_df.iloc[-1]
+                current_closed_candle_time = closed_candle['timestamp']
+                current_close_price = closed_candle['close']
                 
                 # 2. Process Strategy Logic upon new closed bar
                 if last_processed_timestamp != current_closed_candle_time:
-                    formatted_ist_time = current_closed_candle_time.strftime("%d-%m-%Y %I:%M:%S %p")
-                    logger.info(f"[{symbol}] New closed candle (IST): {formatted_ist_time} | Close: ${current_close_price:,.2f}")
+                    candle_close_time = current_closed_candle_time + timedelta(seconds=tf_seconds)
+                    formatted_open_time = current_closed_candle_time.strftime("%d-%m-%Y %I:%M %p")
+                    formatted_close_time = candle_close_time.strftime("%I:%M %p")
+                    candle_period_str = f"{formatted_open_time} - {formatted_close_time} IST"
                     
-                    # Compute indicators
-                    df = TechnicalIndicators.calculate_emas(
-                        df, 
+                    logger.info(f"[{symbol}] New closed candle: {candle_period_str} | Close: ${current_close_price:,.2f}")
+                    
+                    # Compute indicators on confirmed closed data
+                    closed_df = TechnicalIndicators.calculate_emas(
+                        closed_df, 
                         fast_period=fast_ema, 
                         mid_period=mid_ema, 
                         slow_period=slow_ema
                     )
                     
-                    # Evaluate trading logic
-                    is_bearish, bear_pattern, bear_sl = strategy.evaluate_bearish_setup(df)
-                    is_bullish, bull_pattern, bull_sl = strategy.evaluate_bullish_setup(df)
+                    # Evaluate trading logic on the latest closed candle (index -1)
+                    is_bearish, bear_pattern, bear_sl = strategy.evaluate_bearish_setup(closed_df, candle_idx=-1)
+                    is_bullish, bull_pattern, bull_sl = strategy.evaluate_bullish_setup(closed_df, candle_idx=-1)
                     
-                    c_reject = df.iloc[-2]
+                    c_reject = closed_df.iloc[-1]
                     if is_bearish:
                         logger.warning(f"[{symbol}] 🚨 BEARISH {bear_pattern.upper()} DETECTED 🚨")
                         sl = bear_sl
@@ -139,7 +164,7 @@ async def scan_asset_loop(
                             f"• <b>Asset:</b> <code>{symbol}</code>\n"
                             f"• <b>Timeframe:</b> <code>{timeframe}</code>\n"
                             f"• <b>Pattern:</b> <code>{bear_pattern}</code>\n"
-                            f"• <b>Time (IST):</b> <code>{formatted_ist_time}</code>\n"
+                            f"• <b>Candle Period:</b> <code>{candle_period_str}</code> (Closed: {formatted_close_time})\n"
                             f"• <b>Entry Price:</b> <code>${current_close_price:,.2f}</code>\n"
                             f"• <b>Stop Loss:</b> <code>${sl:,.2f}</code> ({risk_pct:.2f}% risk)\n"
                             f"• <b>Target 1 (1.5R):</b> <code>${target_1_5r:,.2f}</code>\n"
@@ -160,7 +185,7 @@ async def scan_asset_loop(
                             f"• <b>Asset:</b> <code>{symbol}</code>\n"
                             f"• <b>Timeframe:</b> <code>{timeframe}</code>\n"
                             f"• <b>Pattern:</b> <code>{bull_pattern}</code>\n"
-                            f"• <b>Time (IST):</b> <code>{formatted_ist_time}</code>\n"
+                            f"• <b>Candle Period:</b> <code>{candle_period_str}</code> (Closed: {formatted_close_time})\n"
                             f"• <b>Entry Price:</b> <code>${current_close_price:,.2f}</code>\n"
                             f"• <b>Stop Loss:</b> <code>${sl:,.2f}</code> ({risk_pct:.2f}% risk)\n"
                             f"• <b>Target 1 (1.5R):</b> <code>${target_1_5r:,.2f}</code>\n"
@@ -173,8 +198,8 @@ async def scan_asset_loop(
                     
                     last_processed_timestamp = current_closed_candle_time
                     
-                    # Independent Smart Sleep for this specific timeframe (+3s buffer)
-                    sleep_seconds = get_seconds_until_candle_close(timeframe, buffer_seconds=3.0)
+                    # Independent Smart Sleep for this specific timeframe (+5s buffer)
+                    sleep_seconds = get_seconds_until_candle_close(timeframe, buffer_seconds=5.0)
                     ist_offset = timezone(timedelta(hours=5, minutes=30))
                     next_wake_ist = (datetime.now(ist_offset) + timedelta(seconds=sleep_seconds)).strftime("%I:%M:%S %p")
                     logger.info(f"[{symbol}] Sleeping {int(sleep_seconds)}s until next {timeframe} candle close (~{next_wake_ist} IST)...")

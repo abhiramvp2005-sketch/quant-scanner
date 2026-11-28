@@ -17,7 +17,7 @@ class PullbackRejectionStrategy:
         self.slow_ema = slow_ema_col
         self.min_atr_factor = min_atr_factor
 
-    def evaluate_bearish_setup(self, df: pd.DataFrame) -> Tuple[bool, str, float]:
+    def evaluate_bearish_setup(self, df: pd.DataFrame, candle_idx: int = -1) -> Tuple[bool, str, float]:
         """
         Sniper Bearish Pullback Strategy on 10/15 EMA Ribbon:
         Supports:
@@ -29,8 +29,8 @@ class PullbackRejectionStrategy:
         if len(df) < 20:
             return False, "", 0.0
 
-        c_reject = df.iloc[-2]
-        c_prev = df.iloc[-3]
+        c_reject = df.iloc[candle_idx]
+        c_prev = df.iloc[candle_idx - 1]
 
         ema_fast = c_reject.get(self.fast_ema)
         ema_mid = c_reject.get(self.mid_ema, ema_fast)
@@ -56,7 +56,7 @@ class PullbackRejectionStrategy:
         upper_wick = c_reject["high"] - real_body_high
         lower_wick = real_body_low - c_reject["low"]
         body_size = abs(c_reject["close"] - c_reject["open"])
-        vol_baseline = df["volume"].rolling(10).mean().iloc[-2]
+        vol_baseline = df["volume"].rolling(10).mean().iloc[candle_idx]
 
         # 1. Macro Trend Regime:
         macro_downtrend = (
@@ -130,7 +130,7 @@ class PullbackRejectionStrategy:
 
         return False, "", 0.0
 
-    def evaluate_bullish_setup(self, df: pd.DataFrame) -> Tuple[bool, str, float]:
+    def evaluate_bullish_setup(self, df: pd.DataFrame, candle_idx: int = -1) -> Tuple[bool, str, float]:
         """
         Sniper Bullish Pullback Strategy on 10/15 EMA Ribbon:
         Evaluates Bullish Rejection Pinbars AND Bullish Engulfing patterns.
@@ -139,8 +139,8 @@ class PullbackRejectionStrategy:
         if len(df) < 20:
             return False, "", 0.0
 
-        c_reject = df.iloc[-2]
-        c_prev = df.iloc[-3]
+        c_reject = df.iloc[candle_idx]
+        c_prev = df.iloc[candle_idx - 1]
 
         ema_fast = c_reject.get(self.fast_ema)
         ema_mid = c_reject.get(self.mid_ema, ema_fast)
@@ -219,7 +219,7 @@ class PullbackRejectionStrategy:
             return False, "", 0.0
 
         # 5. Volume Filter
-        vol_baseline = df["volume"].rolling(10).mean().iloc[-2]
+        vol_baseline = df["volume"].rolling(10).mean().iloc[candle_idx]
         min_vol_factor = 0.55
         volume_ok = (c_reject["volume"] >= vol_baseline * min_vol_factor) if (pd.notna(vol_baseline) and vol_baseline > 0) else True
 

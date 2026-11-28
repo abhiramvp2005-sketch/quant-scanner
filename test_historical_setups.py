@@ -63,7 +63,7 @@ async def backtest_scan(symbol: str = "BTC/USDT", timeframe: str = "4h", limit: 
         is_bullish, bull_pattern, bull_sl = strategy.evaluate_bullish_setup(sub_df)
 
         if is_bearish or is_bullish:
-            candle = sub_df.iloc[-2] # Rejection / Signal candle (just closed)
+            candle = sub_df.iloc[-1] # Rejection / Signal candle (just closed)
             entry_price = candle["close"]
             
             if is_bearish:
