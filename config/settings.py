@@ -30,6 +30,15 @@ SCAN_INTERVAL_SECONDS = 60  # Polling interval for state checking
 # Active Multi-Asset Configurations
 ACTIVE_ASSETS = [
     {
+        "symbol": "BTC/USDT",
+        "timeframe": "4h",
+        "fast_ema": 10,
+        "mid_ema": 15,
+        "slow_ema": 200,
+        "limit": 250,
+        "source": "binance"
+    },
+    {
         "symbol": "ETH/USDT",
         "timeframe": "4h",
         "fast_ema": 10,
@@ -40,7 +49,7 @@ ACTIVE_ASSETS = [
     },
     {
         "symbol": "XAU/USD",
-        "timeframe": "15m",
+        "timeframe": "45m",
         "fast_ema": 10,
         "mid_ema": 15,
         "slow_ema": 200,

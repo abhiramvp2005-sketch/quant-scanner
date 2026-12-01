@@ -24,9 +24,26 @@ def timeframe_to_seconds(timeframe: str) -> int:
     }
     return val * multipliers.get(unit, 60)
 
-def get_seconds_until_candle_close(timeframe: str, buffer_seconds: float = 3.0) -> float:
-    """Calculate exact seconds remaining until current candle close plus a network buffer."""
+def get_seconds_until_candle_close(
+    timeframe: str,
+    buffer_seconds: float = 5.0,
+    anchor_open_ist: datetime | None = None
+) -> float:
+    """
+    Calculate exact seconds remaining until current candle close plus a network buffer.
+    When anchor_open_ist is provided, aligns to the exchange/provider's actual candle
+    grid (important for offsets like Twelve Data 45m candles).
+    """
     tf_seconds = timeframe_to_seconds(timeframe)
+    if anchor_open_ist is not None:
+        ist_offset = timezone(timedelta(hours=5, minutes=30))
+        now_ist = datetime.now(ist_offset).replace(tzinfo=None)
+        next_close = anchor_open_ist + timedelta(seconds=tf_seconds)
+        while next_close <= now_ist:
+            next_close += timedelta(seconds=tf_seconds)
+        seconds_remaining = (next_close - now_ist).total_seconds() + buffer_seconds
+        return max(seconds_remaining, buffer_seconds)
+
     now = time.time()
     next_close = ((int(now) // tf_seconds) + 1) * tf_seconds
     seconds_remaining = (next_close - now) + buffer_seconds
@@ -198,8 +215,12 @@ async def scan_asset_loop(
                     
                     last_processed_timestamp = current_closed_candle_time
                     
-                    # Independent Smart Sleep for this specific timeframe (+5s buffer)
-                    sleep_seconds = get_seconds_until_candle_close(timeframe, buffer_seconds=5.0)
+                    # Independent Smart Sleep anchored to provider candle boundary (+5s buffer)
+                    sleep_seconds = get_seconds_until_candle_close(
+                        timeframe,
+                        buffer_seconds=5.0,
+                        anchor_open_ist=last_candle_open
+                    )
                     ist_offset = timezone(timedelta(hours=5, minutes=30))
                     next_wake_ist = (datetime.now(ist_offset) + timedelta(seconds=sleep_seconds)).strftime("%I:%M:%S %p")
                     logger.info(f"[{symbol}] Sleeping {int(sleep_seconds)}s until next {timeframe} candle close (~{next_wake_ist} IST)...")
